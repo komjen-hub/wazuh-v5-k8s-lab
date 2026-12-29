@@ -1,0 +1,23 @@
+{
+  "wazuh_manager_dynamic_streams": {
+    "cluster_permissions": [],
+    "index_permissions": [
+      {
+        "index_patterns": [
+          "wazuh-events-v5-network-activity-*",
+          "wazuh-events-v5-system-activity-*",
+          "wazuh-events-v5-cloud-services-*"
+        ],
+        "fls": [],
+        "masked_fields": [],
+        "allowed_actions": [
+          "read",
+          "index",
+          "indices:admin/create",
+          "indices:admin/data_stream/create"
+        ]
+      }
+    ],
+    "tenant_permissions": []
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "wazuh_manager_dynamic_streams": {
+    "hosts": [],
+    "users": [
+      "wazuh-manager"
+    ],
+    "backend_roles": [],
+    "and_backend_roles": []
+  }
+}

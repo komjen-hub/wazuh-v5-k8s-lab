@@ -1,0 +1,207 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wazuh-dashboard-config-pvc
+  namespace: wazuh-v5
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wazuh-dashboard
+  namespace: wazuh-v5
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: wazuh-dashboard
+  template:
+    metadata:
+      labels:
+        app: wazuh-dashboard
+      name: wazuh-dashboard
+    spec:
+      automountServiceAccountToken: false
+      volumes:
+        - name: wazuh-credentials
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: wazuh-credentials-secret
+          secret:
+            secretName: dashboard-credentials
+            defaultMode: 0400
+        - name: dashboard-certs-raw
+          secret:
+            secretName: dashboard-certs
+            defaultMode: 0400
+        - name: dashboard-certs
+          emptyDir: {}
+        - name: dashboard-config-raw
+          configMap:
+            name: wazuh-dashboard-config
+            defaultMode: 0440
+        - name: dashboard-wazuh-yml-raw
+          secret:
+            secretName: wazuh-dashboard-wazuh-yml
+            defaultMode: 0400
+        - name: dashboard-config
+          persistentVolumeClaim:
+            claimName: wazuh-dashboard-config-pvc
+      initContainers:
+        - name: install-credentials
+          image: wazuh/wazuh-dashboard:5.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - 'umask 077 && cp /credentials-secret/wazuh-credentials /run/secrets/wazuh-credentials && chmod 0400 /run/secrets/wazuh-credentials'
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: wazuh-credentials-secret
+              mountPath: /credentials-secret
+              readOnly: true
+            - name: wazuh-credentials
+              mountPath: /run/secrets
+        - name: init-dashboard-config
+          image: wazuh/wazuh-dashboard:5.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              if [ ! -f /pvc-config/opensearch_dashboards.yml ]; then
+                cp -a /usr/share/wazuh-dashboard/config/. /pvc-config/
+              fi
+              install -o 0 -g 101 -m 0640 /tmp/config-raw/opensearch_dashboards.yml /pvc-config/opensearch_dashboards.yml
+              install -o 0 -g 101 -m 0640 /tmp/wazuh-yml-raw/wazuh.yml /pvc-config/wazuh.yml
+          volumeMounts:
+            - name: dashboard-config
+              mountPath: /pvc-config
+              subPath: config
+            - name: dashboard-config-raw
+              mountPath: /tmp/config-raw
+              readOnly: true
+            - name: dashboard-wazuh-yml-raw
+              mountPath: /tmp/wazuh-yml-raw
+              readOnly: true
+        - name: install-certs
+          image: wazuh/wazuh-dashboard:5.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              certs=/certs-final
+              install -o 0 -g 101 -m 0640 /tmp/certs-raw/dashboard.pem "${certs}/dashboard.pem"
+              install -o 0 -g 101 -m 0640 /tmp/certs-raw/dashboard-key.pem "${certs}/dashboard-key.pem"
+              install -o 0 -g 101 -m 0640 /tmp/certs-raw/root-ca.pem "${certs}/indexer-ca.pem"
+              install -o 0 -g 101 -m 0640 /tmp/certs-raw/root-ca.pem "${certs}/manager-ca.pem"
+          volumeMounts:
+            - name: dashboard-certs-raw
+              mountPath: /tmp/certs-raw
+              readOnly: true
+            - name: dashboard-certs
+              mountPath: /certs-final
+      containers:
+        - name: wazuh-dashboard
+          image: wazuh/wazuh-dashboard:5.0.0
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+          ports:
+            - containerPort: 5601
+              name: dashboard
+          env:
+            - name: SERVER_HOST
+              value: "0.0.0.0"
+            - name: SERVER_PORT
+              value: "5601"
+            - name: OPENSEARCH_HOSTS
+              value: "https://wazuh-indexer:9200"
+            - name: SERVER_SSL_ENABLED
+              value: "true"
+            - name: SERVER_SSL_CERTIFICATE
+              value: "/usr/share/wazuh-dashboard/config/certs/dashboard.pem"
+            - name: SERVER_SSL_KEY
+              value: "/usr/share/wazuh-dashboard/config/certs/dashboard-key.pem"
+            - name: OPENSEARCH_SSL_CERTIFICATE_AUTHORITIES
+              value: "/usr/share/wazuh-dashboard/config/certs/indexer-ca.pem"
+            - name: WAZUH_API_URL
+              value: "https://wazuh-manager"
+            - name: API_PORT
+              value: "55000"
+            - name: API_USERNAME
+              value: "wazuh-internal-client"
+            - name: RUN_AS
+              value: "true"
+            - name: WAZUH_API_CA
+              value: "/usr/share/wazuh-dashboard/config/certs/manager-ca.pem"
+          volumeMounts:
+            - name: wazuh-credentials
+              mountPath: /run/secrets
+              readOnly: true
+            - name: dashboard-config
+              mountPath: /usr/share/wazuh-dashboard/config
+              subPath: config
+            - name: dashboard-certs
+              mountPath: /usr/share/wazuh-dashboard/config/certs/dashboard.pem
+              subPath: dashboard.pem
+              readOnly: true
+            - name: dashboard-certs
+              mountPath: /usr/share/wazuh-dashboard/config/certs/dashboard-key.pem
+              subPath: dashboard-key.pem
+              readOnly: true
+            - name: dashboard-certs
+              mountPath: /usr/share/wazuh-dashboard/config/certs/indexer-ca.pem
+              subPath: indexer-ca.pem
+              readOnly: true
+            - name: dashboard-certs
+              mountPath: /usr/share/wazuh-dashboard/config/certs/manager-ca.pem
+              subPath: manager-ca.pem
+              readOnly: true
+          startupProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - curl -fsS --cacert /usr/share/wazuh-dashboard/config/certs/indexer-ca.pem -o /dev/null https://localhost:5601/app/login
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 18
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - curl -fsS --cacert /usr/share/wazuh-dashboard/config/certs/indexer-ca.pem -o /dev/null https://localhost:5601/app/login
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - curl -fsS --cacert /usr/share/wazuh-dashboard/config/certs/indexer-ca.pem -o /dev/null https://localhost:5601/app/login
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5

@@ -1,0 +1,46 @@
+{
+  "policy": {
+    "description": "Custom 90-day retention policy for all system-activity data streams (OS, auditd, ESXi, etc.)",
+    "default_state": "hot",
+    "states": [
+      {
+        "name": "hot",
+        "actions": [
+          {
+            "rollover": {
+              "min_index_age": "1d",
+              "min_primary_shard_size": "20gb",
+              "copy_alias": false
+            }
+          }
+        ],
+        "transitions": [
+          {
+            "state_name": "delete",
+            "conditions": {
+              "min_index_age": "90d"
+            }
+          }
+        ]
+      },
+      {
+        "name": "delete",
+        "actions": [
+          {
+            "delete": {}
+          }
+        ],
+        "transitions": []
+      }
+    ],
+    "ism_template": [
+      {
+        "index_patterns": [
+          ".ds-wazuh-events-v5-system-activity-*",
+          "wazuh-events-v5-system-activity*"
+        ],
+        "priority": 100
+      }
+    ]
+  }
+}

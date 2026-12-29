@@ -1,0 +1,51 @@
+{
+  "id": "d117f3c2-cda2-4ce5-810e-ea5d375c74f7",
+  "name": "decoder/esxi-syslog/0",
+  "enabled": true,
+  "parents": [
+    "decoder/core-wazuh-message/0"
+  ],
+  "metadata": {
+    "title": "VMware ESXi Syslog Decoder",
+    "author": "Lab Admin",
+    "date": "2026-12-21",
+    "modified": "2026-12-21",
+    "description": "Decodes VMware ESXi syslog logs including Rhttpproxy, Hostd, Vpxa, Fdm, vobd, vmkernel, and auth events.",
+    "documentation": "",
+    "references": [],
+    "supports": []
+  },
+  "check": "regex_match($event.original, \"^<[0-9]+>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}.*(Originator@6876|Rhttpproxy:|Hostd:|Vpxa:|vmkernel:|vobd:|Fdm:|esxi)\")",
+  "parse|event.original": [
+    "<_tmp.priority/between/</\\>><_tmp.ts> <observer.name> <service.name>: <log.level> <process.name>[<_tmp.pid>] <message>",
+    "<_tmp.priority/between/</\\>><_tmp.ts> <observer.name> <service.name>: <message>"
+  ],
+  "normalize": [
+    {
+      "map": [
+        { "data_stream.dataset": "esxi.syslog" },
+        { "data_stream.type": "logs" },
+        { "event.dataset": "esxi.syslog" },
+        { "event.kind": "event" },
+        { "event.category": "array_append(host)" },
+        { "observer.type": "host" },
+        { "observer.vendor": "VMware" },
+        { "observer.product": "ESXi" },
+        { "host.hostname": "$observer.name" },
+        { "log.syslog.priority": "parse_long($_tmp.priority)" },
+        { "event.start": "parse_date($_tmp.ts, '%Y-%m-%dT%H:%M:%S.%fZ')" }
+      ]
+    },
+    {
+      "check": "exists($_tmp.pid)",
+      "map": [
+        { "process.pid": "parse_long($_tmp.pid)" }
+      ]
+    },
+    {
+      "map": [
+        { "_tmp": "delete()" }
+      ]
+    }
+  ]
+}

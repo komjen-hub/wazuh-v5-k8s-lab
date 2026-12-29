@@ -1,0 +1,34 @@
+{
+  "id": "bd3f8fdf-0c6f-4f2b-a517-24694255e336",
+  "integration": "cloudflare-custom",
+  "category": "cloud-services",
+  "level": "high",
+  "status": "experimental",
+  "enabled": true,
+  "metadata": {
+    "title": "Cloudflare WAF Block",
+    "author": "Lab Admin",
+    "description": "Detects Cloudflare WAF blocked requests (SecurityActions: block/ban) and SQLi URI probes (UNION SELECT).",
+    "references": [],
+    "supports": [],
+    "mitre_attack": [
+      "T1190"
+    ]
+  },
+  "logsource": {
+    "product": "cloudflare-custom"
+  },
+  "detection": {
+    "Selection_1": {
+      "event.action|all": [
+        "http-blocked"
+      ]
+    },
+    "Selection_2": {
+      "url.original|contains": [
+        "UNION SELECT"
+      ]
+    },
+    "condition": "Selection_1 or Selection_2"
+  }
+}

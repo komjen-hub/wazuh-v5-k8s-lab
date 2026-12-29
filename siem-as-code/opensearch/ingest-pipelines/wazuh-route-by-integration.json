@@ -1,0 +1,12 @@
+{
+  "description": "Route wazuh-events-v5-network-activity events to per-integration data streams (e.g. wazuh-events-v5-network-activity-pfsense)",
+  "processors": [
+    {
+      "set": {
+        "if": "(ctx._index == 'wazuh-events-v5-network-activity' || ctx._index.startsWith('.ds-wazuh-events-v5-network-activity-0')) && ctx.wazuh?.integration?.name != null",
+        "field": "_index",
+        "value": "wazuh-events-v5-network-activity-{{{wazuh.integration.name}}}"
+      }
+    }
+  ]
+}

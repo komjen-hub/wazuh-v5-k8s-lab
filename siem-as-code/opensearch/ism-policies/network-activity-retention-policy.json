@@ -1,0 +1,46 @@
+{
+  "policy": {
+    "description": "Custom 30-day retention policy for all network-activity data streams (pfSense, Check Point, FortiGate, etc.)",
+    "default_state": "hot",
+    "states": [
+      {
+        "name": "hot",
+        "actions": [
+          {
+            "rollover": {
+              "min_index_age": "1d",
+              "min_primary_shard_size": "20gb",
+              "copy_alias": false
+            }
+          }
+        ],
+        "transitions": [
+          {
+            "state_name": "delete",
+            "conditions": {
+              "min_index_age": "30d"
+            }
+          }
+        ]
+      },
+      {
+        "name": "delete",
+        "actions": [
+          {
+            "delete": {}
+          }
+        ],
+        "transitions": []
+      }
+    ],
+    "ism_template": [
+      {
+        "index_patterns": [
+          ".ds-wazuh-events-v5-network-activity-*",
+          "wazuh-events-v5-network-activity*"
+        ],
+        "priority": 100
+      }
+    ]
+  }
+}

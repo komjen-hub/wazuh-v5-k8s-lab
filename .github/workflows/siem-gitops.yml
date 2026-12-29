@@ -1,0 +1,151 @@
+name: SIEM GitOps — Validate, Drift Check & Deploy
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "k8s/**"
+      - "siem-as-code/**"
+      - "health-sentinel/**"
+      - "threat-hunting/**"
+      - "deploy.sh"
+      - "Makefile"
+      - ".github/workflows/siem-gitops.yml"
+
+  push:
+    branches: [main]
+    paths:
+      - "k8s/**"
+      - "siem-as-code/**"
+      - "health-sentinel/**"
+      - "threat-hunting/**"
+      - "deploy.sh"
+      - "Makefile"
+
+  # Scheduled hourly drift detection ("Who modified production outside Git?")
+  schedule:
+    - cron: "0 * * * *"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. PR Gate: Automated Security, Schema, VRL & Syntax Validation
+  # ---------------------------------------------------------------------------
+  validate:
+    name: Validate Configs, Scripts, Vector VRL & Detection-as-Code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check no plaintext private keys or credentials committed
+        run: |
+          if grep -rnE "BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|WAZUH_INDEXER_ADMIN_PASSWORD=[^$]|SecretPassword" \
+            --exclude-dir=.git --exclude-dir=.github --exclude="*.md" --exclude="lab.env.example" .; then
+            echo "::error::Potential secret or private key detected in repository!"
+            exit 1
+          fi
+          echo "Secret hygiene check passed."
+
+      - name: Validate Shell scripts syntax (bash -n)
+        run: |
+          for s in deploy.sh k8s/scripts/update-secrets.sh k8s/scripts/update-configmap.sh threat-hunting/simulate_apt_killchain.sh; do
+            bash -n "$s"
+            echo "[OK] bash -n $s"
+          done
+
+      - name: Validate Python scripts syntax (py_compile)
+        run: |
+          python3 -m py_compile \
+            siem-as-code/reconcile.py \
+            health-sentinel/sentinel.py \
+            threat-hunting/hunt_timeline.py
+          echo "[OK] All Python scripts compiled cleanly."
+
+      - name: Validate SIEM-as-Code & Detection-as-Code JSON schemas
+        run: python3 siem-as-code/reconcile.py --validate
+
+      - name: Validate Vector YAML & VRL syntax
+        run: |
+          docker run --rm \
+            -v "$PWD/k8s/configs/syslog-relay/vector.yaml:/etc/vector/vector.yaml:ro" \
+            timberio/vector:0.64.0-alpine \
+            validate --no-environment /etc/vector/vector.yaml
+
+      - name: Validate Kubernetes manifest YAML syntax
+        run: |
+          python3 -c "import yaml" 2>/dev/null || pip install --quiet pyyaml
+          python3 - <<'PY'
+          import glob, yaml
+          files = sorted(glob.glob("k8s/*.yaml") + glob.glob("health-sentinel/*.yaml"))
+          for f in files:
+              with open(f, "r", encoding="utf-8") as fh:
+                  docs = list(yaml.safe_load_all(fh))
+              print(f"[OK] {f} ({len(docs)} manifest(s))")
+          PY
+
+  # ---------------------------------------------------------------------------
+  # 2. Scheduled Drift Detection (Terraform-style exit code: 0=OK, 2=DRIFT, 1=ERR)
+  #    Requires a self-hosted runner with network reachability to wazuh-v5 cluster.
+  # ---------------------------------------------------------------------------
+  drift-check:
+    name: Detect Live Production Drift (Read-Only)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: self-hosted
+    env:
+      INDEXER_URL: ${{ secrets.WAZUH_INDEXER_URL }}
+      DASHBOARD_URL: ${{ secrets.WAZUH_DASHBOARD_URL }}
+      WAZUH_INDEXER_ADMIN_PASSWORD: ${{ secrets.WAZUH_INDEXER_ADMIN_PASSWORD }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run read-only reconciler dry-run
+        run: |
+          set +e
+          python3 siem-as-code/reconcile.py --dry-run
+          RC=$?
+          set -e
+          if [ "$RC" -eq 0 ]; then
+            echo "Cluster matches Git state (0 drift)."
+          elif [ "$RC" -eq 2 ]; then
+            echo "::warning::CONFIGURATION DRIFT DETECTED! Live SIEM differs from main branch."
+            # Hook: send Slack / Telegram / PagerDuty webhook notification here
+            exit 2
+          else
+            echo "::error::Reconciler failed with exit code $RC."
+            exit 1
+          fi
+
+  # ---------------------------------------------------------------------------
+  # 3. Deploy to Production (ONLY after Lead approval & merge to main)
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Converge Production SIEM (main only)
+    needs: validate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    environment: production
+    env:
+      INDEXER_URL: ${{ secrets.WAZUH_INDEXER_URL }}
+      DASHBOARD_URL: ${{ secrets.WAZUH_DASHBOARD_URL }}
+      WAZUH_INDEXER_ADMIN_PASSWORD: ${{ secrets.WAZUH_INDEXER_ADMIN_PASSWORD }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Reconcile Kubernetes ConfigMaps & Relay Manifests
+        run: |
+          ./k8s/scripts/update-configmap.sh
+          kubectl apply -f k8s/wazuh-syslog-relay-svc.yaml -f k8s/wazuh-syslog-relay.yaml
+          kubectl -n wazuh-v5 rollout status deployment/wazuh-syslog-relay --timeout=90s
+
+      - name: Reconcile OpenSearch Pipelines, RBAC, ISM, Patterns & Detectors
+        run: python3 siem-as-code/reconcile.py --apply
+
+      - name: Post-deploy verification (must report 0 drift)
+        run: python3 siem-as-code/reconcile.py --dry-run

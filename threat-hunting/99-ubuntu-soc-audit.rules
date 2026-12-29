@@ -1,0 +1,51 @@
+## ============================================================================
+## Ubuntu SOC Auditd Ruleset (MITRE ATT&CK Tagged)
+## Deploy on Ubuntu VM: /etc/audit/rules.d/99-ubuntu-soc-audit.rules
+## Load with:           sudo augenrules --load && sudo auditctl -l
+##
+## Design Principles (SRE + SecOps):
+##   1. Buffer sizing (-b 8192) prevents kernel audit drops during bursts.
+##   2. Exclude noisy non-interactive daemon UIDs where appropriate (auid!=unset)
+##      to protect host CPU & SIEM EPS budget while catching interactive & root
+##      shell activity.
+##   3. Every rule carries a MITRE ATT&CK key (-k) mapped directly to
+##      Wazuh 5.0 WCS field `rule.name` by decoder/auditd/0.
+## ============================================================================
+
+# Reset previous rules and size kernel audit backlog buffer
+-D
+-b 8192
+-f 1
+
+## --- 1. Execution Monitoring (T1059: Command & Scripting Interpreter) ---
+# Log all interactive/user-attributed execve syscalls (64-bit & 32-bit)
+-a always,exit -F arch=b64 -S execve -F auid>=1000 -F auid!=4294967295 -k T1059_execve
+-a always,exit -F arch=b32 -S execve -F auid>=1000 -F auid!=4294967295 -k T1059_execve
+# Also capture root interactive shell executions (auid=0)
+-a always,exit -F arch=b64 -S execve -F auid=0 -F uid=0 -k T1059_root_execve
+
+## --- 2. Credential Access (T1003.008: /etc/passwd & /etc/shadow) ---
+-w /etc/shadow -p rwa -k T1003_cred_access
+-w /etc/gshadow -p rwa -k T1003_cred_access
+-w /etc/passwd -p wa -k T1098_account_mod
+-w /etc/group -p wa -k T1098_account_mod
+
+## --- 3. Privilege Escalation (T1548.003: Sudo & Sudoers Tampering) ---
+-w /etc/sudoers -p wa -k T1548_privesc_sudoers
+-w /etc/sudoers.d/ -p wa -k T1548_privesc_sudoers
+
+## --- 4. Persistence (T1053 Cron, T1543 Systemd, T1098.004 SSH Keys) ---
+-w /etc/crontab -p wa -k T1053_cron_persistence
+-w /etc/cron.d/ -p wa -k T1053_cron_persistence
+-w /var/spool/cron/crontabs/ -p wa -k T1053_cron_persistence
+-w /etc/systemd/system/ -p wa -k T1543_systemd_persistence
+-w /root/.ssh/ -p wa -k T1098_ssh_persistence
+-w /etc/ssh/sshd_config -p wa -k T1098_ssh_persistence
+
+## --- 5. Defense Evasion (T1562: Impairing Auditd / Logging) ---
+-w /etc/audit/ -p wa -k T1562_defense_evasion
+-w /etc/audit/rules.d/ -p wa -k T1562_defense_evasion
+-w /sbin/auditctl -p x -k T1562_defense_evasion
+
+# Note: In hardened production, add `-e 2` (immutable mode: requires reboot to
+# change audit rules). Omitted here so lab rules can be tuned without rebooting.

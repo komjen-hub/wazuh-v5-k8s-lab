@@ -1,0 +1,22 @@
+[
+  {
+    "id": "wazuh-events-v5-network-activity-pfsense",
+    "title": "wazuh-events-v5-network-activity-pfsense*",
+    "timeFieldName": "@timestamp"
+  },
+  {
+    "id": "wazuh-events-v5-system-activity-esxi",
+    "title": "wazuh-events-v5-system-activity-esxi*",
+    "timeFieldName": "@timestamp"
+  },
+  {
+    "id": "wazuh-events-v5-cloud-services-cloudflare",
+    "title": "wazuh-events-v5-cloud-services-cloudflare*",
+    "timeFieldName": "@timestamp"
+  },
+  {
+    "id": "siem-health-metrics",
+    "title": "siem-health-metrics*",
+    "timeFieldName": "@timestamp"
+  }
+]

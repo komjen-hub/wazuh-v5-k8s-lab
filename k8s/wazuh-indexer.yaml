@@ -1,0 +1,200 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: wazuh-indexer
+  namespace: wazuh-v5
+spec:
+  replicas: 1
+  serviceName: wazuh-indexer-headless
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app: wazuh-indexer
+  template:
+    metadata:
+      labels:
+        app: wazuh-indexer
+      name: wazuh-indexer
+    spec:
+      automountServiceAccountToken: false
+      volumes:
+        - name: wazuh-credentials
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: wazuh-credentials-secret
+          secret:
+            secretName: indexer-credentials
+            defaultMode: 0400
+        - name: indexer-certs-raw
+          secret:
+            secretName: indexer-certs
+            defaultMode: 0400
+        - name: indexer-certs
+          emptyDir: {}
+        - name: indexer-config-raw
+          configMap:
+            name: wazuh-indexer-config
+            defaultMode: 0440
+        - name: indexer-config
+          emptyDir: {}
+      initContainers:
+        - name: increase-vm-max-map-count
+          image: wazuh/wazuh-indexer:5.0.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: true
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -e
+              echo 262144 > /proc/sys/vm/max_map_count
+              chown -R 101:101 /var/lib/wazuh-indexer
+          volumeMounts:
+            - name: wazuh-indexer-data
+              mountPath: /var/lib/wazuh-indexer
+        - name: install-credentials
+          image: wazuh/wazuh-indexer:5.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - 'umask 077 && cp /credentials-secret/wazuh-credentials /run/secrets/wazuh-credentials && chmod 0400 /run/secrets/wazuh-credentials'
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: wazuh-credentials-secret
+              mountPath: /credentials-secret
+              readOnly: true
+            - name: wazuh-credentials
+              mountPath: /run/secrets
+        - name: install-certs-and-config
+          image: wazuh/wazuh-indexer:5.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              # Wazuh 5.0 resolve-credentials requires regular files (not symlinks),
+              # owned by root:101 (0640) for node certs & opensearch.yml, root:root (0600) for admin certs.
+              install -o 0 -g 101 -m 0640 /tmp/certs-raw/indexer.pem /certs-final/indexer.pem
+              install -o 0 -g 101 -m 0640 /tmp/certs-raw/indexer-key.pem /certs-final/indexer-key.pem
+              install -o 0 -g 101 -m 0640 /tmp/certs-raw/root-ca.pem /certs-final/root-ca.pem
+              install -o 0 -g 0 -m 0600 /tmp/certs-raw/admin.pem /certs-final/admin.pem
+              install -o 0 -g 0 -m 0600 /tmp/certs-raw/admin-key.pem /certs-final/admin-key.pem
+              install -o 0 -g 101 -m 0640 /tmp/config-raw/opensearch.yml /config-final/opensearch.yml
+          volumeMounts:
+            - name: indexer-certs-raw
+              mountPath: /tmp/certs-raw
+              readOnly: true
+            - name: indexer-certs
+              mountPath: /certs-final
+            - name: indexer-config-raw
+              mountPath: /tmp/config-raw
+              readOnly: true
+            - name: indexer-config
+              mountPath: /config-final
+      containers:
+        - name: wazuh-indexer
+          image: wazuh/wazuh-indexer:5.0.0
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1536Mi
+            limits:
+              cpu: "2"
+              memory: 3Gi
+          env:
+            - name: OPENSEARCH_JAVA_OPTS
+              value: "-Xms1g -Xmx1g -Dlog4j2.formatMsgNoLookups=true"
+            - name: bootstrap.memory_lock
+              value: "false"
+            - name: network.host
+              value: "0.0.0.0"
+            - name: node.name
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: plugins.security.allow_default_init_securityindex
+              value: "true"
+            - name: NODES_DN
+              value: "CN=wazuh-indexer,OU=Wazuh,O=Wazuh,L=Lab,C=ID"
+            - name: ADMIN_DN
+              value: "CN=admin,OU=Wazuh,O=Wazuh,L=Lab,C=ID"
+          ports:
+            - containerPort: 9200
+              name: indexer-rest
+            - containerPort: 9300
+              name: indexer-nodes
+          volumeMounts:
+            - name: wazuh-credentials
+              mountPath: /run/secrets
+              readOnly: true
+            - name: wazuh-indexer-data
+              mountPath: /var/lib/wazuh-indexer
+            - name: indexer-config
+              mountPath: /usr/share/wazuh-indexer/config/opensearch.yml
+              subPath: opensearch.yml
+            - name: indexer-certs
+              mountPath: /usr/share/wazuh-indexer/config/certs/indexer.pem
+              subPath: indexer.pem
+              readOnly: true
+            - name: indexer-certs
+              mountPath: /usr/share/wazuh-indexer/config/certs/indexer-key.pem
+              subPath: indexer-key.pem
+              readOnly: true
+            - name: indexer-certs
+              mountPath: /usr/share/wazuh-indexer/config/certs/root-ca.pem
+              subPath: root-ca.pem
+              readOnly: true
+            - name: indexer-certs
+              mountPath: /usr/share/wazuh-indexer/config/certs/admin.pem
+              subPath: admin.pem
+              readOnly: true
+            - name: indexer-certs
+              mountPath: /usr/share/wazuh-indexer/config/certs/admin-key.pem
+              subPath: admin-key.pem
+              readOnly: true
+          startupProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - curl -fsS --cacert /usr/share/wazuh-indexer/config/certs/root-ca.pem https://localhost:9200/_plugins/_security/health | grep -q '"status":"UP"'
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - curl -fsS --cacert /usr/share/wazuh-indexer/config/certs/root-ca.pem https://localhost:9200/_plugins/_security/health | grep -q '"status":"UP"'
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - curl -fsS --cacert /usr/share/wazuh-indexer/config/certs/root-ca.pem https://localhost:9200/_plugins/_security/health | grep -q '"status":"UP"'
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+  volumeClaimTemplates:
+    - metadata:
+        name: wazuh-indexer-data
+        namespace: wazuh-v5
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 10Gi

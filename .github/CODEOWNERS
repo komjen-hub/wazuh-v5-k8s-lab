@@ -1,0 +1,20 @@
+# GitHub CODEOWNERS — enforces mandatory security review on protected branches.
+# Update @komjen-hub to your security team handle (e.g. @org/secops-leads) when using in an organization.
+
+# Default owner for all platform manifests, scripts, and docs
+*                               @komjen-hub
+
+# Single-command lifecycle orchestrator & Kubernetes platform manifests/configs
+/deploy.sh                      @komjen-hub
+/k8s/                           @komjen-hub
+
+# SIEM-as-Code & Detection-as-Code (OpenSearch pipelines, ISM, RBAC, Sigma rules)
+/siem-as-code/                  @komjen-hub
+
+# SOC/SRE Self-Monitoring & Ubuntu APT Threat Hunting
+/health-sentinel/               @komjen-hub
+/threat-hunting/                @komjen-hub
+
+# CI/CD workflows & documentation
+/.github/                       @komjen-hub
+/docs/                          @komjen-hub

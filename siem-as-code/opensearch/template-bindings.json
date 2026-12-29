@@ -1,0 +1,17 @@
+[
+  {
+    "template": "wazuh-events-v5-network-activity-template",
+    "data_stream": "wazuh-events-v5-network-activity",
+    "default_pipeline": "wazuh-route-by-integration"
+  },
+  {
+    "template": "wazuh-events-v5-system-activity-template",
+    "data_stream": "wazuh-events-v5-system-activity",
+    "default_pipeline": "wazuh-route-system-esxi"
+  },
+  {
+    "template": "wazuh-events-v5-cloud-services-template",
+    "data_stream": "wazuh-events-v5-cloud-services",
+    "default_pipeline": "wazuh-route-cloud-services"
+  }
+]

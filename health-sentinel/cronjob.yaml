@@ -1,0 +1,99 @@
+# Lab 2: Wazuh Health Sentinel — Hardened Kubernetes CronJob (namespace: wazuh-v5)
+#
+# Security & SRE Highlights:
+#   - Dedicated ServiceAccount with `automountServiceAccountToken: false` (0 K8s API access!)
+#   - Pod Security Standards "restricted" compliant (non-root UID 65534, readOnlyRootFilesystem, drop ALL)
+#   - Credentials injected from existing Secret/indexer-cred (never hardcoded in Git/ConfigMap)
+#   - concurrencyPolicy: Forbid + activeDeadlineSeconds: 60 prevents job pileups under load
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wazuh-health-sentinel
+  namespace: wazuh-v5
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wazuh-health-sentinel
+  namespace: wazuh-v5
+  labels:
+    app: wazuh-health-sentinel
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 60
+      template:
+        metadata:
+          labels:
+            app: wazuh-health-sentinel
+        spec:
+          serviceAccountName: wazuh-health-sentinel
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: sentinel
+              image: python:3.12-alpine
+              imagePullPolicy: IfNotPresent
+              command: ["python3", "/opt/sentinel/sentinel.py"]
+              env:
+                - name: INDEXER_URL
+                  value: "https://wazuh-indexer.wazuh-v5.svc.cluster.local:9200"
+                - name: PUBLISH_INDEX
+                  value: "siem-health-metrics"
+                - name: OUTPUT_FORMAT
+                  value: "json"
+                - name: HEAP_WARN_PCT
+                  value: "80"
+                - name: HEAP_CRIT_PCT
+                  value: "90"
+                - name: DISK_WARN_PCT
+                  value: "80"
+                - name: DISK_CRIT_PCT
+                  value: "85"
+                - name: INDEXER_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: indexer-cred
+                      key: username
+                - name: WAZUH_INDEXER_ADMIN_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: indexer-cred
+                      key: password
+                # Optional: set to Slack / Discord / Telegram relay / SOAR webhook URL
+                - name: ALERT_WEBHOOK_URL
+                  value: ""
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+              volumeMounts:
+                - name: sentinel-script
+                  mountPath: /opt/sentinel
+                  readOnly: true
+          volumes:
+            - name: sentinel-script
+              configMap:
+                name: wazuh-health-sentinel-script
+                defaultMode: 0555

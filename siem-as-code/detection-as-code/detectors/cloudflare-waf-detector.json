@@ -1,0 +1,17 @@
+{
+  "name": "Cloudflare-WAF-Detector",
+  "detector_type": "cloudflare-custom",
+  "enabled": true,
+  "schedule": {
+    "period": {
+      "interval": 1,
+      "unit": "MINUTES"
+    }
+  },
+  "indices": [
+    "wazuh-events-v5-cloud-services-cloudflare"
+  ],
+  "custom_rule_ids": [
+    "bd3f8fdf-0c6f-4f2b-a517-24694255e336"
+  ]
+}

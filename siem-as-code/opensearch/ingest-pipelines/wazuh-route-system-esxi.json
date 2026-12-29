@@ -1,0 +1,12 @@
+{
+  "description": "Route custom esxi integration events from wazuh-events-v5-system-activity to wazuh-events-v5-system-activity-esxi without affecting auditd/linux built-in detectors",
+  "processors": [
+    {
+      "set": {
+        "if": "(ctx._index == 'wazuh-events-v5-system-activity' || ctx._index.startsWith('.ds-wazuh-events-v5-system-activity-0')) && ctx.wazuh?.integration?.name == 'esxi'",
+        "field": "_index",
+        "value": "wazuh-events-v5-system-activity-esxi"
+      }
+    }
+  ]
+}

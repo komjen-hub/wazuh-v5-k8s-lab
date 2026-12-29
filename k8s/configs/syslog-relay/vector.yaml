@@ -1,0 +1,139 @@
+# Vector configuration for Wazuh 5.0 Zero-Disk Syslog Relay
+# Architecture: UDP/TCP 32513 -> Vector (VRL) -> Unix DGRAM /var/ossec/queue/sockets/queue -> wazuh-agentd (HTTPS gzip batch)
+
+data_dir: /tmp/vector
+
+api:
+  enabled: true
+  address: "127.0.0.1:18686"
+
+sources:
+  syslog_udp:
+    type: socket
+    address: "0.0.0.0:32513"
+    mode: udp
+    decoding:
+      codec: bytes
+
+  syslog_tcp:
+    type: socket
+    address: "0.0.0.0:32513"
+    mode: tcp
+    decoding:
+      codec: bytes
+
+transforms:
+  format_wazuh_mq:
+    type: remap
+    inputs:
+      - syslog_udp
+      - syslog_tcp
+    source: |
+      raw = strip_whitespace(string!(.message))
+      if raw == "" {
+        abort
+      }
+
+      # Detect Cloudflare Logpush JSON logs sent over syslog by schema markers
+      # (RayID + EdgeStartTimestamp), regardless of sender IP
+      is_cloudflare = contains(raw, "\"RayID\"") && contains(raw, "\"EdgeStartTimestamp\"")
+      if is_cloudflare {
+        # Strip any syslog header prefix (PRI/timestamp/hostname/tag) before the JSON object
+        json_raw = replace(raw, r'^[^{]*', "")
+        obj, err = parse_json(json_raw)
+        if err == null && is_object(obj) {
+          # Unwrap if nested inside {"message": "{...}"}
+          if is_string(obj.message) && starts_with(strip_whitespace(string!(obj.message)), "{") {
+            inner, inner_err = parse_json(string!(obj.message))
+            if inner_err == null && is_object(inner) {
+              obj = inner
+            }
+          }
+
+          # Normalize EdgeStartTimestamp & EdgeEndTimestamp to Unix epoch SECONDS
+          # (Wazuh 5.0 decoder/cloudflare-logpull/0 epoch_to_date() expects Unix seconds;
+          #  supports RFC 3339 strings, Unix nanoseconds, Unix milliseconds, and Unix seconds)
+          if exists(obj.EdgeStartTimestamp) {
+            if is_string(obj.EdgeStartTimestamp) {
+              ts, ts_err = parse_timestamp(string!(obj.EdgeStartTimestamp), "%+")
+              if ts_err == null {
+                obj.EdgeStartTimestamp = to_unix_timestamp(ts, unit: "seconds")
+              }
+            } else if is_integer(obj.EdgeStartTimestamp) || is_float(obj.EdgeStartTimestamp) {
+              n = to_float!(obj.EdgeStartTimestamp)
+              if n > 1000000000000000.0 {
+                obj.EdgeStartTimestamp = to_int(floor(n / 1000000000.0))
+              } else if n > 1000000000000.0 {
+                obj.EdgeStartTimestamp = to_int(floor(n / 1000.0))
+              }
+            }
+          }
+
+          if exists(obj.EdgeEndTimestamp) {
+            if is_string(obj.EdgeEndTimestamp) {
+              ts, ts_err = parse_timestamp(string!(obj.EdgeEndTimestamp), "%+")
+              if ts_err == null {
+                obj.EdgeEndTimestamp = to_unix_timestamp(ts, unit: "seconds")
+              }
+            } else if is_integer(obj.EdgeEndTimestamp) || is_float(obj.EdgeEndTimestamp) {
+              n = to_float!(obj.EdgeEndTimestamp)
+              if n > 1000000000000000.0 {
+                obj.EdgeEndTimestamp = to_int(floor(n / 1000000000.0))
+              } else if n > 1000000000000.0 {
+                obj.EdgeEndTimestamp = to_int(floor(n / 1000.0))
+              }
+            }
+          }
+
+          # Map Cloudflare Logpush SecurityActions -> FirewallMatchesActions for built-in decoder
+          if !exists(obj.FirewallMatchesActions) && exists(obj.SecurityActions) && is_array(obj.SecurityActions) {
+            obj.FirewallMatchesActions = obj.SecurityActions
+          }
+
+          payload = encode_json(obj)
+          if length(payload) > 64000 {
+            payload = slice!(payload, 0, 64000)
+          }
+
+          .message = "1:cloudflare:" + payload
+        } else {
+          if length(raw) > 64000 {
+            raw = slice!(raw, 0, 64000)
+          }
+          .message = "1:cloudflare:" + raw
+        }
+      } else {
+        # Tag location per device/source (easy to extend for ESXi, Check Point, FortiGate, etc.)
+        loc = "syslog-relay"
+        if contains(raw, "filterlog") || contains(raw, "php-fpm") || contains(raw, "unbound") || contains(raw, "dhcpd") {
+          loc = "pfsense"
+        } else if contains(raw, "Originator@6876") || contains(raw, "Rhttpproxy:") || contains(raw, "Hostd:") || contains(raw, "Vpxa:") || contains(raw, "vpxd") || contains(raw, "hostd") || contains(raw, "vobd") || contains(raw, "vmkernel") || contains(raw, "Fdm:") {
+          loc = "esxi"
+        } else if contains(raw, "Check Point") || contains(raw, "CheckPoint") {
+          loc = "checkpoint"
+        }
+
+        # Keep under Wazuh OS_MAXSTR (65536 bytes)
+        if length(raw) > 64000 {
+          raw = slice!(raw, 0, 64000)
+        }
+
+        # Wazuh agentd queue wire format: "1:<location>:<raw_message>"
+        .message = "1:" + loc + ":" + raw
+      }
+
+sinks:
+  wazuh_agent_queue:
+    type: socket
+    inputs:
+      - format_wazuh_mq
+    mode: unix_datagram
+    path: /var/ossec/queue/sockets/queue
+    encoding:
+      codec: text
+    framing:
+      method: bytes
+    buffer:
+      type: memory
+      max_events: 50000
+      when_full: drop_newest

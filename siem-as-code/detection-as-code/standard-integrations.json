@@ -1,0 +1,14 @@
+[
+  {
+    "id": "64b9c4d7-5aac-585c-9469-eb17c1dc9995",
+    "title": "pfsense",
+    "category": "network-activity",
+    "enabled": true
+  },
+  {
+    "id": "45319ce1-5c1d-53e0-82c5-ab3fcf774c33",
+    "title": "cloudflare",
+    "category": "cloud-services",
+    "enabled": true
+  }
+]

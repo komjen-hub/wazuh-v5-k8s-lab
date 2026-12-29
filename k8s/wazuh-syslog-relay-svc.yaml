@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: wazuh-syslog-relay
+  namespace: wazuh-v5
+  labels:
+    app: wazuh-syslog-relay
+spec:
+  type: ClusterIP
+  selector:
+    app: wazuh-syslog-relay
+  ports:
+    - name: syslog-udp
+      port: 514
+      targetPort: 32513
+      protocol: UDP
+    - name: syslog-tcp
+      port: 514
+      targetPort: 32513
+      protocol: TCP

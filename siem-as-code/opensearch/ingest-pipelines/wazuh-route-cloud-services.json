@@ -1,0 +1,12 @@
+{
+  "description": "Route wazuh-events-v5-cloud-services events to per-integration data streams (e.g. wazuh-events-v5-cloud-services-cloudflare)",
+  "processors": [
+    {
+      "set": {
+        "if": "(ctx._index == 'wazuh-events-v5-cloud-services' || ctx._index.startsWith('.ds-wazuh-events-v5-cloud-services-0')) && ctx.wazuh?.integration?.name != null",
+        "field": "_index",
+        "value": "wazuh-events-v5-cloud-services-{{{wazuh.integration.name}}}"
+      }
+    }
+  ]
+}

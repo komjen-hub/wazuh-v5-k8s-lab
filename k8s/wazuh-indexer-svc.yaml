@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: wazuh-indexer
+  namespace: wazuh-v5
+  labels:
+    app: wazuh-indexer
+spec:
+  selector:
+    app: wazuh-indexer
+  ports:
+    - name: indexer-rest
+      port: 9200
+      targetPort: 9200
+    - name: indexer-nodes
+      port: 9300
+      targetPort: 9300
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wazuh-indexer-headless
+  namespace: wazuh-v5
+  labels:
+    app: wazuh-indexer
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: wazuh-indexer
+  ports:
+    - name: indexer-rest
+      port: 9200
+      targetPort: 9200
+    - name: indexer-nodes
+      port: 9300
+      targetPort: 9300
