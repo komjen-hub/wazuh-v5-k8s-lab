@@ -65,7 +65,7 @@ This lab adopts the native Wazuh 5.0.0 architecture rather than carrying over 4.
 ### Architecture & Data-Flow Diagram
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph Sources["Log Sources"]
         A1["Linux / Windows / macOS<br/>Wazuh Agent 5.0<br/>(incl. auditd via agent.conf)"]
         A2["pfSense Firewall<br/>(RFC 5424 Syslog UDP)"]
@@ -555,5 +555,3 @@ curl -sS --cacert ./wazuh-v5/certs/root-ca.pem -u "admin:${ADMIN_PASS}" \
 - **Username:** `admin`
 - **Password:** Stored locally in `./wazuh-v5/secrets/credentials/indexer.env` (`WAZUH_INDEXER_ADMIN_PASSWORD`).
 
-
-Only commit sanitized Kubernetes manifests (`*.yaml`), configs (`configs/`), helper scripts (`update-secrets.sh`, `update-configmap.sh`), and documentation (`README.md`).
