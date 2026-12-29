@@ -104,7 +104,7 @@ flowchart TB
     N1 -->|"TCP :32517<br/>(NodePort)"| M1
     N1 -->|"UDP/TCP :32513<br/>(Direct Host Socket)"| V1
 
-    V1 -->|"1:<loc>:<payload><br/>(0 byte disk I/O)"| S1
+    V1 -->|"1:{loc}:{payload}<br/>(0 byte disk I/O)"| S1
     S1 --> WA
     WA -->|"HTTPS :1517<br/>(Internal Service)"| M1
 
