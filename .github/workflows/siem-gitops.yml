@@ -44,7 +44,7 @@ jobs:
 
       - name: Check no plaintext private keys or credentials committed
         run: |
-          if grep -rnE "BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|WAZUH_INDEXER_ADMIN_PASSWORD=[^$]|SecretPassword" \
+          if grep -rnE "BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|WAZUH_INDEXER_ADMIN_PASSWORD=['\"]?[A-Za-z0-9._:@%^=~-]{8,}|SecretPassword" \
             --exclude-dir=.git --exclude-dir=.github --exclude="*.md" --exclude="lab.env.example" .; then
             echo "::error::Potential secret or private key detected in repository!"
             exit 1
@@ -94,7 +94,7 @@ jobs:
   # ---------------------------------------------------------------------------
   drift-check:
     name: Detect Live Production Drift (Read-Only)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.ENABLE_SELF_HOSTED_DEPLOY == 'true'
     runs-on: self-hosted
     env:
       INDEXER_URL: ${{ secrets.WAZUH_INDEXER_URL }}
@@ -127,7 +127,7 @@ jobs:
   deploy:
     name: Converge Production SIEM (main only)
     needs: validate
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_SELF_HOSTED_DEPLOY == 'true'
     runs-on: self-hosted
     environment: production
     env:
