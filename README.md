@@ -556,28 +556,5 @@ curl -sS --cacert ./wazuh-v5/certs/root-ca.pem -u "admin:${ADMIN_PASS}" \
 - **Username:** `admin`
 - **Password:** Stored locally in `./wazuh-v5/secrets/credentials/indexer.env` (`WAZUH_INDEXER_ADMIN_PASSWORD`).
 
----
-
-## 13. Git Security Hygiene (Before Committing)
-
-Before running `git add` / `git commit`, ensure all generated private keys, certificates, credentials, and Kubernetes Secret backups are excluded via `.gitignore`:
-
-```gitignore
-# Generated PKI private keys & certificates
-wazuh-v5/certs/
-*.key
-*.pem
-*.p12
-
-# Credentials, environment files, and K8s Secret backups
-wazuh-v5/secrets/
-*.env
-*authd.pass*
-*enrollment-token*
-
-# Local kubeconfigs / OS noise
-kubeconfig*
-.DS_Store
-```
 
 Only commit sanitized Kubernetes manifests (`*.yaml`), configs (`configs/`), helper scripts (`update-secrets.sh`, `update-configmap.sh`), and documentation (`README.md`).
