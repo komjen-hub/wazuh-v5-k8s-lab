@@ -19,7 +19,6 @@ This guide covers the complete design, end-to-end log ingestion architecture, ze
 10. [High-EPS Ingestion & Detection Under Load Benchmarks](#10-high-eps-ingestion--detection-under-load-benchmarks)
 11. [Security Trade-offs & Production Hardening Notes](#11-security-trade-offs--production-hardening-notes)
 12. [Verification & Operations Cheat Sheet](#12-verification--operations-cheat-sheet)
-13. [Git Security Hygiene](#13-git-security-hygiene-before-committing)
 
 ---
 
